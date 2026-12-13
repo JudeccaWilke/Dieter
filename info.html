@@ -3,11 +3,577 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light only">
 <title>Info</title>
+
 <style>
-  html,body{margin:0;height:100%;background:#fff}
+  *{box-sizing:border-box;margin:0}
+  :root{color-scheme:light only}
+  html,body{height:100%;overflow:hidden;background:#fff}
+
+  /* 캔버스: 화면 전체를 꽉 채워요 (모니터·모바일 모두) */
+  .canvas{position:fixed;inset:0;overflow:hidden;background:#fff;
+    --vh:100vh;--gw:min(94vw,max(46vw,360px),calc((var(--vh) - 120px) * 20 / 10))}   /* --gw = 체스판 폭 */
+  @supports (height:100dvh){.canvas{--vh:100dvh}}
+
+  /* 등고선 레이어 */
+
+  /* 글씨 아트 (움직이는 문자) */
+  .art{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+  /* 돌아가는 반원 글씨 */
+  .rings{position:absolute;width:58vmax;height:58vmax;pointer-events:none;overflow:visible}
+  .rings.a{left:0;top:0} .rings.b{right:0;bottom:0}
+  .rings text{font-family:"Courier New",monospace;letter-spacing:.12em;fill:#111;opacity:.75}
+  .rings .half{fill:none;stroke:#111;stroke-width:.15;stroke-dasharray:.6 .5;opacity:.6}
+  .spin{transform-box:view-box;transform-origin:var(--cx) var(--cy);animation:spin var(--t) linear infinite}
+  .spin[style*="--dir:-1"]{animation-direction:reverse}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @media (prefers-reduced-motion:reduce){.spin{animation:none}}
+  /* 격자 */
+  .grid{position:absolute;left:50%;top:50%;translate:-50% -50%;
+    width:var(--gw);height:calc(var(--gw) * 10 / 20);perspective:2200px}
+  /* 판 뒤집기 (플립 백워드) */
+  .flipper{position:absolute;inset:0;transform-style:preserve-3d;transition:transform 1s cubic-bezier(.6,.05,.25,1)}
+  .grid.flipped .flipper{transform:rotateX(180deg)}
+  .grid.flat{perspective:none}
+  .grid.flat .flipper{transform:none;transition:none;transform-style:flat}
+  .grid.flat .front{visibility:hidden}
+  .grid.flat .back{transform:none}
+  .front,.back{position:absolute;inset:0;-webkit-backface-visibility:hidden;backface-visibility:hidden}
+  .front{display:grid;grid-template-columns:repeat(20,1fr);grid-template-rows:repeat(10,1fr)}
+  .back{background:#fff;transform:rotateX(180deg);box-shadow:inset 0 0 0 1px #111}
+  .back-btn{position:absolute;left:calc(var(--gw) * .016);top:calc(var(--gw) * .016);z-index:2;margin:0;padding:4px 8px;border:0;border-radius:0;
+    background:none;color:#111;font:max(11px,calc(var(--gw) * .016))/1 "Courier New",monospace;letter-spacing:.08em;cursor:pointer;min-height:24px}
+  .back-btn:hover{text-decoration:underline}
+  .back-btn:focus-visible{outline:1px dashed #111;outline-offset:2px}
+  .note{display:none;position:absolute;inset:calc(var(--gw) * .07) calc(var(--gw) * .04) calc(var(--gw) * .04);color:#111}
+  .back[data-n="1"] .note[data-n="1"],.back[data-n="2"] .note[data-n="2"],.back[data-n="3"] .note[data-n="3"]{display:block}
+  /* 메모장 글: 한 칸, 모든 글자 같은 크기·굵기 */
+  .memo{text-align:left;font-family:"Courier New","Apple SD Gothic Neo","Malgun Gothic",monospace;
+    font-size:max(11px,calc(var(--gw) * .0145));font-weight:400;line-height:1.6;overflow:auto;overscroll-behavior:contain}
+  .memo p{margin:0;white-space:pre-wrap}
+  @media (prefers-reduced-motion:reduce){.flipper{transition:none}}
+  /* 아스키아트 (격자 아래 배경) */
+  .ascii{position:absolute;left:0;right:0;top:50%;translate:0 -50%;margin:0;color:#111;z-index:1;
+    font-family:"Courier New",Courier,monospace;white-space:pre;
+    font-size:calc(var(--gw) / (228 * .6));line-height:1.1;pointer-events:none;user-select:none}
+  .front{background:#fff;overflow:hidden}   /* 비율이 안 맞는 부분은 잘라내요 */
+  /* 격자선 (아스키아트 위) */
+  .front::after{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;
+    background-image:linear-gradient(#d2d2d2 .5px,transparent .5px),linear-gradient(90deg,#d2d2d2 .5px,transparent .5px);
+    background-size:calc(100% / 20) calc(100% / 10);
+    border-right:.5px solid #d2d2d2;border-bottom:.5px solid #d2d2d2}
+  /* 퍼즐 칸: 누르면 검정 ↔ 흰색(아스키아트가 보임) */
+  .cell{position:relative;z-index:3;margin:0;padding:0;border:0;border-radius:0;background:transparent;cursor:pointer;}
+  /* 블러 인: 흐릿하게 번지며 나타나고, 흐려지며 사라져요 */
+  .cell::before{content:"";position:absolute;inset:0;
+    background:linear-gradient(#fff,#fff) 0 0/100% .5px no-repeat,linear-gradient(#fff,#fff) 0 0/.5px 100% no-repeat,#111;
+    opacity:0;filter:blur(10px);transition:opacity .5s ease,filter .5s ease}
+  .cell.on::before{opacity:1;filter:blur(0)}
+  .grid.init .cell::before,.grid.init .num{transition:none!important}
+  @media (prefers-reduced-motion:reduce){.cell::before{transition:none}}
+  .cell:focus-visible{outline:1px dashed #111;outline-offset:-3px}
+  .cell.on:focus-visible{outline-color:#fff}
+  /* 번호 타일 */
+  .num{position:relative;z-index:1;color:#fff;font:700 calc(var(--gw) * .024)/1 "Courier New",monospace;opacity:0;transition:opacity .4s}
+  .cell.on .num{opacity:1}
+  .numbered:not(.on){cursor:default}
+  /* on/off 버튼 (체스판 오른쪽 바로 아래) */
+  .switch{position:absolute;right:calc(50% - var(--gw) / 2);top:calc(50% + var(--gw) * 10 / 20 / 2 + 8px);z-index:4;
+    margin:0;padding:3px 7px;border:.5px solid #111;border-radius:0;background:#fff;color:#111;
+    font:max(11px,calc(var(--gw) * .012))/1 "Courier New",monospace;letter-spacing:.08em;cursor:pointer}
+  .switch::before,.back-btn::before{content:"";position:absolute;inset:-10px}
+  .switch span{opacity:.35}
+  /* 메인(지옥도)으로 돌아가는 버튼: 화면 왼쪽 위 */
+  .home{position:fixed;left:12px;top:12px;z-index:10;padding:4px 8px;border:.5px solid #111;background:#fff;color:#111;
+    font:11px/1 "Courier New",monospace;letter-spacing:.08em;text-decoration:none}
+  .home::before{content:"";position:absolute;inset:-10px}
+  .home:hover{background:#111;color:#fff}
+  .home:focus-visible{outline:1px dashed #111;outline-offset:2px}
+  .switch[data-state="on"] .s-on,.switch[data-state="off"] .s-off{opacity:1;font-weight:700}
+  .switch:hover{background:#111;color:#fff}
+  .switch:focus-visible{outline:1px dashed #111;outline-offset:2px}
 </style>
 </head>
 <body>
+<script src="transition.js"></script>
+  <a class="home" href="index.html" data-glitch>← back</a>
+  <div class="canvas">
+    <canvas class="art" aria-hidden="true"></canvas>
+    <svg class="rings a" viewBox="0 0 100 100" aria-hidden="true"><defs><path id="r1" d="M-34.00 6.00a26.00 26.00 0 1 1 52.00 0a26.00 26.00 0 1 1 -52.00 0"/><path id="r2" d="M-40.00 6.00a32.00 32.00 0 1 1 64.00 0a32.00 32.00 0 1 1 -64.00 0"/><path id="r3" d="M-46.00 6.00a38.00 38.00 0 1 1 76.00 0a38.00 38.00 0 1 1 -76.00 0"/><path id="r4" d="M-52.00 6.00a44.00 44.00 0 1 1 88.00 0a44.00 44.00 0 1 1 -88.00 0"/><path id="r5" d="M-58.00 6.00a50.00 50.00 0 1 1 100.00 0a50.00 50.00 0 1 1 -100.00 0"/><path id="r6" d="M-64.00 6.00a56.00 56.00 0 1 1 112.00 0a56.00 56.00 0 1 1 -112.00 0"/></defs><g class="spin" style="--cx:-8px;--cy:6px;--t:65s;--dir:-1"><text font-size="1.25"><textPath href="#r1" startOffset="3.7%">( D5 )  ERESIA  03:48</textPath><textPath href="#r1" startOffset="35.4%">91.541 / VIOLENZA</textPath><textPath href="#r1" startOffset="53.7%">RIVEDER LE STELLE</textPath><textPath href="#r1" startOffset="83.6%">( A9 )  MALEBOLGE  02:30</textPath></text></g><g class="spin" style="--cx:-8px;--cy:6px;--t:30s;--dir:1"><text font-size="1.25"><textPath href="#r2" startOffset="24.7%">CITTÀ DOLENTE</textPath><textPath href="#r2" startOffset="42.6%">PER ME SI VA</textPath><textPath href="#r2" startOffset="63.0%">RIVEDER LE STELLE</textPath><textPath href="#r2" startOffset="81.0%">LA DIRITTA VIA</textPath></text></g><g class="spin" style="--cx:-8px;--cy:6px;--t:25s;--dir:-1"><path d="M25.50 6.00A33.50 33.50 0 0 1 -41.50 6.00" class="half" transform="rotate(229 -8 6)"/></g><g class="spin" style="--cx:-8px;--cy:6px;--t:62s;--dir:1"><text font-size="1.25"><textPath href="#r3" startOffset="28.9%">70.292 / GOLA</textPath><textPath href="#r3" startOffset="50.8%">03.310 / TOLOMEA</textPath><textPath href="#r3" startOffset="71.6%">LA DIRITTA VIA</textPath></text></g><g class="spin" style="--cx:-8px;--cy:6px;--t:22s;--dir:-1"><path d="M31.50 6.00A39.50 39.50 0 0 1 -47.50 6.00" class="half" transform="rotate(110 -8 6)"/></g><g class="spin" style="--cx:-8px;--cy:6px;--t:41s;--dir:1"><text font-size="1.25"><textPath href="#r4" startOffset="22.3%">( D7 )  GOLA  00:00</textPath><textPath href="#r4" startOffset="46.8%">90.591 / CAINA</textPath><textPath href="#r4" startOffset="65.6%">92.459 / GOLA</textPath><textPath href="#r4" startOffset="91.2%">( B2 )  ANTENORA  06:45</textPath></text></g><g class="spin" style="--cx:-8px;--cy:6px;--t:22s;--dir:-1"><path d="M37.50 6.00A45.50 45.50 0 0 1 -53.50 6.00" class="half" transform="rotate(154 -8 6)"/></g><g class="spin" style="--cx:-8px;--cy:6px;--t:55s;--dir:-1"><text font-size="1.25"><textPath href="#r5" startOffset="4.0%">RIVEDER LE STELLE</textPath><textPath href="#r5" startOffset="20.2%">75.863 / COCITO</textPath><textPath href="#r5" startOffset="42.0%">70.716 / LIMBO</textPath><textPath href="#r5" startOffset="61.3%">( B1 )  IRA  04:39</textPath><textPath href="#r5" startOffset="81.1%">SELVA OSCURA</textPath></text></g><g class="spin" style="--cx:-8px;--cy:6px;--t:30s;--dir:1"><path d="M43.50 6.00A51.50 51.50 0 0 1 -59.50 6.00" class="half" transform="rotate(76 -8 6)"/></g><g class="spin" style="--cx:-8px;--cy:6px;--t:57s;--dir:1"><text font-size="1.25"><textPath href="#r6" startOffset="21.9%">( C4 )  VIOLENZA  08:39</textPath><textPath href="#r6" startOffset="42.2%">( B1 )  GIUDECCA  09:52</textPath><textPath href="#r6" startOffset="67.1%">CITTÀ DOLENTE</textPath><textPath href="#r6" startOffset="88.3%">( C1 )  MALEBOLGE  02:19</textPath></text></g><g class="spin" style="--cx:-8px;--cy:6px;--t:11s;--dir:-1"><path d="M49.50 6.00A57.50 57.50 0 0 1 -65.50 6.00" class="half" transform="rotate(11 -8 6)"/></g></svg><svg class="rings b" viewBox="0 0 100 100" aria-hidden="true"><defs><path id="r7" d="M84.00 96.00a24.00 24.00 0 1 1 48.00 0a24.00 24.00 0 1 1 -48.00 0"/><path id="r8" d="M78.00 96.00a30.00 30.00 0 1 1 60.00 0a30.00 30.00 0 1 1 -60.00 0"/><path id="r9" d="M72.00 96.00a36.00 36.00 0 1 1 72.00 0a36.00 36.00 0 1 1 -72.00 0"/><path id="r10" d="M66.00 96.00a42.00 42.00 0 1 1 84.00 0a42.00 42.00 0 1 1 -84.00 0"/><path id="r11" d="M60.00 96.00a48.00 48.00 0 1 1 96.00 0a48.00 48.00 0 1 1 -96.00 0"/><path id="r12" d="M54.00 96.00a54.00 54.00 0 1 1 108.00 0a54.00 54.00 0 1 1 -108.00 0"/></defs><g class="spin" style="--cx:108px;--cy:96px;--t:42s;--dir:-1"><text font-size="1.25"><textPath href="#r7" startOffset="14.4%">( A5 )  GIUDECCA  09:15</textPath><textPath href="#r7" startOffset="37.4%">73.694 / ANTENORA</textPath><textPath href="#r7" startOffset="65.4%">( D5 )  LIMBO  03:19</textPath><textPath href="#r7" startOffset="81.9%">LA DIRITTA VIA</textPath></text></g><g class="spin" style="--cx:108px;--cy:96px;--t:26s;--dir:1"><path d="M133.50 96.00A25.50 25.50 0 0 1 82.50 96.00" class="half" transform="rotate(207 108 96)"/></g><g class="spin" style="--cx:108px;--cy:96px;--t:58s;--dir:1"><text font-size="1.25"><textPath href="#r8" startOffset="26.0%">( D7 )  MALEBOLGE  05:51</textPath><textPath href="#r8" startOffset="43.9%">( C8 )  LIMBO  05:16</textPath><textPath href="#r8" startOffset="71.4%">RIVEDER LE STELLE</textPath><textPath href="#r8" startOffset="88.6%">57.315 / LIMBO</textPath></text></g><g class="spin" style="--cx:108px;--cy:96px;--t:12s;--dir:-1"><path d="M139.50 96.00A31.50 31.50 0 0 1 76.50 96.00" class="half" transform="rotate(38 108 96)"/></g><g class="spin" style="--cx:108px;--cy:96px;--t:39s;--dir:-1"><text font-size="1.25"><textPath href="#r9" startOffset="29.4%">CITTÀ DOLENTE</textPath><textPath href="#r9" startOffset="49.1%">CITTÀ DOLENTE</textPath><textPath href="#r9" startOffset="74.1%">( C8 )  COCITO  06:42</textPath></text></g><g class="spin" style="--cx:108px;--cy:96px;--t:33s;--dir:-1"><text font-size="1.25"><textPath href="#r10" startOffset="19.8%">( A5 )  GIUDECCA  01:45</textPath><textPath href="#r10" startOffset="39.0%">70.034 / ANTENORA</textPath><textPath href="#r10" startOffset="63.3%">( B1 )  ERESIA  03:16</textPath><textPath href="#r10" startOffset="88.2%">( A5 )  ANTENORA  06:51</textPath></text></g><g class="spin" style="--cx:108px;--cy:96px;--t:42s;--dir:1"><text font-size="1.25"><textPath href="#r11" startOffset="1.4%">67.414 / TOLOMEA</textPath><textPath href="#r11" startOffset="14.6%">( A4 )  ERESIA  02:40</textPath><textPath href="#r11" startOffset="35.1%">LA DIRITTA VIA</textPath><textPath href="#r11" startOffset="59.1%">PER ME SI VA</textPath><textPath href="#r11" startOffset="69.8%">( C2 )  COCITO  05:47</textPath><textPath href="#r11" startOffset="88.2%">( C6 )  MALEBOLGE  07:05</textPath></text></g><g class="spin" style="--cx:108px;--cy:96px;--t:26s;--dir:-1"><path d="M157.50 96.00A49.50 49.50 0 0 1 58.50 96.00" class="half" transform="rotate(256 108 96)"/></g><g class="spin" style="--cx:108px;--cy:96px;--t:58s;--dir:1"><text font-size="1.25"><textPath href="#r12" startOffset="8.7%">62.089 / TOLOMEA</textPath><textPath href="#r12" startOffset="25.8%">( D8 )  VIOLENZA  01:12</textPath><textPath href="#r12" startOffset="40.7%">35.913 / GOLA</textPath><textPath href="#r12" startOffset="60.1%">97.929 / AVARIZIA</textPath><textPath href="#r12" startOffset="77.8%">( D3 )  IRA  02:10</textPath><textPath href="#r12" startOffset="88.9%">( A5 )  LUSSURIA  08:55</textPath></text></g><g class="spin" style="--cx:108px;--cy:96px;--t:10s;--dir:-1"><path d="M163.50 96.00A55.50 55.50 0 0 1 52.50 96.00" class="half" transform="rotate(51 108 96)"/></g></svg>
+
+    <!-- ===== 격자 ===== -->
+    <div class="grid">
+      <div class="flipper">
+      <div class="front">
+        <pre class="ascii" aria-hidden="true">                          )j1^''.....   .&gt;+;'  "&gt;!I&gt;".   ;&gt;&gt;~~~~~?"l&gt;?f\::)(+{i^-"[|_i`..`&gt;\~}j_~`.^,l&gt;i;;I]]]&gt;-&lt;;!      .&gt;!,                                                                                                       
+                         /n`'''''....'i?`..`;l',!^  `"..'`"&gt;_-_~&lt;~~&gt;l::}_I&lt;|1l:l"\+__--_}I'`.&lt;I})I_i'     :[i^l\~lI;l        &gt;&gt;                                                                                                     
+                        \~'`l^'''.`ii"...."I:^      .'`^.     ',I!!l!&gt;&gt;i&gt;I:)-+("(ii&lt;&gt;"'..;}~~^. [l~;^"`      `^'^!1U1]_[~.     !'                                                                                                   
+                       &lt;" &lt;l'''''&gt;,'...,~^.                   .ll`':&gt;II[\{?&lt;_I\l)II^''''''.I_I+l I.;^I),           ',}  :/(?    ';                                                                                                  
+                      "`;),''''"`.. .^'                   ."I;.`,I` ''.....`_(nn?I!`^+]`.  .]x&lt;+} , ]]^-&gt;_&gt;;"         ;    ?n  ^&lt;\      {m*mmZXJCLJzYYzXzYQZmUx\]&gt;;".                                                               
+                     ;;/)^''''...                      ^;^`.^"`.     .....'i|?|-&lt;?1;n[!^'.^I,,{I-  .ljt["~:"+~,&gt;_I   :.^&lt;   &gt;U`  "   fwadZQ0wh#&amp;aLJ0JOCCZdmO0LYYJUXXXXYUUznrf1~:                                                    
+                    I&lt;Y-.''``..                                      ....;__l]'^|,~1Z-!__!ll&lt;[{),; .!-+[-` i"..+, ^1)!!_.&lt;!^ \+  `|XJLZqpdkWM8b8*wpbbkapdkkkpQUYOOUXUZqm0UXXXL0mdqOQ0f&lt;                                             
+                   "z/)".'I'..                 '.                     .,;~`.;^;:".?|J]!    `&gt;_]&gt;(!  :I&lt;+i.:  "ll_i^."_}]v|,J"jzxJZddOZk*kkh%8hpd$odCC0mpppmCXXYC0ZOLQLXXYCOmLYXXXYLOmLCLCQYjl                                       
+                   1C/l``i'                  ;^                      ,I~!  ,'.,   &lt;|x)   :](lI](~{  `_! 1     "'!:\-]`_\_xQwohMaOXJwUzLZm&amp;$80OwJXpabwQYYXYZZwZXzzzzXXzCOXXXXXJZUXYYYYYmOYUUYYJq]                                    
+                  ) Y&gt;l"|.   ....       .,:".                    ',Ii]]'  '..`   :~t{!.&lt;:I::,:,r,+   i~''!  ,  'I"~_1|}]Okhw0ZOmmLzXXOh#**koYOUZzX0dwpOCUXXzzzXJXzzzzXXXU0UXXYYYJJYYYYYYJJUYYYYYCv:                                 
+                 [ -\-I).   ..^`.     ,&lt;"'.........            ,;l:I~`   ..'     i:\\n\Ii,_~![1tI:'  I+' .  .?` .fI!I/0oakbq0ZYXzzzwdphdJOJ*JYcYmzzUqOQZmXXzzzzzzzzzzzXXXXYLUYYYYYYYYYYYYYYYYYYYUUJU&lt;                               
+                ;  ?{![l  ..,i''. ."!l^```,,"'........     .^,^'`;&gt;'    .:"     !`,X})l?}?{&lt;~~]]]    ,i      ,?&lt;  f]0@a#wLUJUzzzzUw0YpOccJYhqvccwOzzUmbOQ0ZCXzzzzzzzzzzXXXXYUUYYYYYYYYYYYYYYYYYYUUUUU0l                             
+                ^  +\:},...&lt;&gt;'...l&lt;;,:_t_;'............"!-~I^`!)l.      ,;     ^&lt;l!ftnu&gt;|{xcvt&lt;?\`. '^:     , &lt;!~'lpMaOXXzzzzzzXCYccwLYUcXXmhzvcXpOzcz0padqmZOJzzXYzzzXXXXYYYYUJYYYYYYUUUYYUYUUUUUUUUUCj                            
+                   ]fl?i^I?~..'&gt;&lt;I&gt;_li`......'''.`:lil&lt;;l&lt;~:'".        .?      &lt;!_`[[{??-!:    }t^  '      :'&gt; [l?rcoXczcczzzzzzcccO0XJ0ccCCZmvvcLC0YccJpYzJOCwpmUzXJUYXXXXYYYYYLUYYYYYYYYYYUUUUUUUUUUJQC|                          
+                   c\?~;_&gt;+..l--?I~;.  .:II;::`:lIIi:''..`&lt;_`          !.     ii":.&gt;i            _l        I_-l,&lt;\`jLYzzzzzzzzzXccC0JJYmccCJLQJvvcQ0YUcccJLw0Zp0UXQ0QXYJLJYYYYYYYUCUUJUUUUYYYUYYUUYYUUUUOwX                         
+                   Cr1i-;&lt;"'+(,_j&gt;'^~i^``!(j?'.....''','"[`      ^'   `.     ii;'. ;          .  &lt;[         (i[:&gt;]^vYzXzzzzzzzJcczLCcUOmcczQCXLzccc0LYczccQOZ0oYYQLXXYCUXXYQLUJYYYYQCYLJUYYYYYYYYYYYYUUUUQwwi                       
+                   &gt;xzl&gt;;i^r[^](!i,"Il!!i`.      '"",!-i'.'.   ":.   ..     ,&gt;:'''`."          ` ~|         ?~l)&gt;itLXOzzzzzzUUzczQCzzCamcccCQzzYccczQXYJXccL0JYmQL0qOLUXXXXYYYLLQCUYU0UYQUYYYYYUUUUUUUUUUJZdm-                      
+                   ^lY{;&gt;+/},[j",&gt;;l__,'    ,;^  ..`:"~i^l,..;".    .`     ^l``+'^I +           .,] .       I&lt;!i11dCazzzzzzJYzccYzUvw\CqccczQLccccccXqJcYOYzYLXYJ0mpmvcCpYYYYYYYUJOQ0U0LU0QYYYUUUUUUUUUUUUOLbw"                     
+                     x\+&lt;[\'&lt;&gt;^-i"&gt;l'^;_}&gt;,l!+~&lt;)}i(1?]!'';+'      `^...  ''^"/:."+.|            "i':       l~!i)mUaJXzzzz0zccczcYcXk UOJczXzUUccccccUbQXzUCzzm#mQmqb#kphM*d0JYYYYUUZmOCmCLwJYUUUUUUUUUUUU0L0pk                     
+                      //}&lt;-^I~-i+&lt;"&gt;&gt;;'`...,;:,-(-I"  !1t&lt;        `` .". . .:_l  "|`{            `^Ii       ~_l!nOhZUQzcz0YccccccccZ  nmJcXQcczzccccccCqOLzzXXzmhOCJLOQLUJZLUUZZCUUUJCZmmqOOaQJUUUUUUUUUUJOLOpmv                    
+                      I|{]:^&lt;!\1?^^''I1f_"`,&gt;?^  '"1_I_.  'I" '-^"  II';"  '^!.  ,j^_            ``/&gt;      '_&gt;IiLZmJmzzcJQccccccccc{  (ZXzXqYccccccccczJzLmOXzzzJwqaakbbbdbw00QZ0LOpLLCL0mZZpkZqJUUUUUUJJJZQmpmO                    
+                       &gt;(}:";}(_i`,!!;",&gt;-~" ,li?&gt;&lt;&lt;;.`_)_.:)tI.` .:;:l'  ' "^^  r{:!            ^^\i      +l+]\XZZQQzzJmzzYzcccccz   ^kzcXwmzcczXcccccYUzXXC0QYzXQLZmwbh0CJJJJJwdZQQ0J0wwdbh#hC0w0UJJJJJJpOmqm0,                   
+                        I)?;:)]&lt;[x,`_[\[,']}(t]{|l`&gt;|&gt;I`&lt;-[+&gt; .   ;"&gt;,   i" ,`] +/!+.            ^]ll  .  `/}x&lt;ctmZ0JzX0UzzZcccccc)    OUXXwQLzccYzcccccJYXUZXXYUUXLowJCLQQk$$wLLLCLQm#JQmLUULaQUmabQJJJJCdqdpZq[                   
+                         l1-!]}];!-1(~+it]i!:I!&lt;}]+,:+~!"`\I,^   .,"''  l&gt;  :ci;I;,}             ^}li "   /Xt;:[rwLwYzLZzzmLUccccc&gt;    (YdcwmcJzccUzcccccmdwJUm0YXXXQmap00ZqqQZ#bZqZCqQUUUU0oqbkhOObom0OQCkabbm*f                   
+                          }|lXi/{&lt;l&lt;j]""~Qn}~}-l:,:l~&lt;,.-t/&gt;  &gt;:.. ]: `~&gt;   -(;`&gt; !i             &gt;&gt;_l i  {QC]i;;YLqkUXQQzCqLUcccXO\+;,^+XO0Z%OmhbZUYXccccXwpwOpZOpmJXJmqoqmLCLwbJUqOJ0baobqahka8pZOOOw#8#ophoaM#f                   
+                           j&lt;{[z?{r`_)]+vl iqt-{Cj\j''`&gt;/u&gt;.i/' "i\; .~&gt;   :-(^`  ~              }I{,^&gt;'l\rru)1{zJ$pYXQQXOwpYzQJzr      ]0{U/mvzU0LmLLJXzzCJpdmqOm0OpmObmp*hkbbb#dUao0LqpobwMhQqmbkbkBWahhh*k@WWJ{                  
+                            )+\xi[I;`:I`  {] I|\Q\""!";-vl&gt;}l.?~!1:. &lt;-`  l;[^~  ;i     ^i)/\tr(}[~t (~/|wmc?}l&gt;LLhdYzLCYmdqXzzzY,      ;zu)j-YcQJOOZOCzczzZQQQQOZZ00ppdddkbM#W*kmmompq0mpbamJJQwOLOdbdkM%@a0OqdpOz"                
+                            ^__\(/i'. ;  i  t 'I[?/ill}tl(t")j:;\,"]:+- :(x\|)!"l\_fYnI.]0p&lt;^`"~}&gt;1 i;U-n1tx__}1UxjpLzUCLqZpUzXYc  ,     'Y|x{]zz0UQmOqLzzXXLLCLmddwpdba%$8Q  ^_{abddkkkQQ0qd%o*ookOZ0pMmO*kZWWqmwU~                
+                             &gt;~t-f ".        / &gt;\|~J+{[(1)){},,\]It,fq:I+-in1?1;&lt;.i&lt;~l?\jYj+I  '_!,`l_`1J0)(([{ z"&gt;qwczZ0Z0pLzYJ(  \x/xcULZqw*B$$$$$&amp;k0wLXXXCqqbkpZqdkoQu; IjQ(\1 nkwwaq&amp;#oqp%bbmQwkw0Ob*@QLwdJLp&amp;Q                 
+                              /?[_&lt; ~   ;^```+.|&gt;[\tY\!|I-I_:,?h]z?_&gt;[ `?IxjLXfr1)+`^-}vbk]     \++&gt;"}`1{~rh]~[ &gt;~ Jkccm0ZZOOXX0&lt; ^kbpmdM$$O0?&gt;MLcQXCJO0bZYYUZq00phbb#Q} !]    tn- 0&amp;#ohawabhdOdomqbMkO*d*LCLkQ0%*dOj   ;           
+                              .t|!}  i  .     |  "?-)|++}\(ul?~n~?`.,ZW$$$$8awO0QvXXvUxz)      l-[):"i[ _&gt;~j[!l| l`)hqvLw0wOOYzZ\&lt;J$$$$oq`   ^i:]^!CYCJQ0mQCUZmpakqkQ'   ~      .b1fZdoadCq&amp;kkbabkWM*%#BmpCoQbOphBZ0bOj             
+                               \viif ';  :    :    "lx_)\|/L/_ \ _:  ~&gt;; l^,_ lrXJCQY/_.      [1:}i-(\ !  [ ;!    ,:JuztpOamZUwU(^}|]lrd_l\.   '   tZYQOLZCQZqbwqhkf   / ~}ill,  (+wq0qo&amp;#oa*88hkMMMoMMmLqmdQJJLmZQQ0w0oz           
+                               /:|!]{+ }?  ;:,.  l   }rJY ~\t  1 &gt;^  "I ; '                "-   \&lt;("&gt;'     ;        .w?zfbpMBQLvO     xmJ           mQX0ZQ0pQZY kkZ     1:    _  [`Y&amp;dLC0pdqmq*$$@B&amp;W8#mChbCLma$%OQQQQOmo\ `        
+                               \!;1i!l}t';{_     "    .^^ `1   `  ,   I                        &lt;            ,         ]+CZ*zr1w\c[  .x_             nd0YYw0LkCb \k(     _:;+ ^  _"(qaW#okdpwmmmO0moBB*Mqpo00Zp@*%8wQQQQZMJ          
+                               \l';}!?l_)|                                                                              &lt;{\   )cl[f`                -YuQLcdJwqCt w.   !!;~`  :]~ 0@kohaCQ00LLOphdOO&amp;hLOamCCLbW%k*okQQO0dkZ          
+                               |}`,ll_f1?I:                                                                    '               ;+;&gt;,                 ;CnXZJpYQL0 1         }-  l&gt;xwZdakbLCCCCC0Zwwk$k0Qp*W*M$oaa#oadQombwJ          
+                              _&gt;)^&gt;"}i\+{t?:!_{?~]j/{C                                                       :        .                              ;:vYUUUkzzL;            -;`i :cdQCwCOppbbOLQhkZk8d00Qw%*aa%#wOWm&amp;add|          
+                              (t|(_iIxr-';I::,,,,,,,""(                                                   il                                           }xOLYXLiw?          `l``` .OdZQZkZmqQLQmo#*0C0LCLwhMoa#*0LL0#*WMqm           
+                             `j]tr[v&gt;}xU-  I;,,,,,,,"",&lt;                                                                :                             ` /cbqbYf+f  -[[/{-!"^^^^  [Ow00OqQLQ0wwdhhbw0bhh*doQ0phOQQQmWM#Wkh           
+                            :}  t:\tr{|{    .i,,,,,i(:"I,                                              ^~       #"                                       fwdkaYzf \   `"^^^^^I  '_ZbaQLQQOZ0O#kdJd&amp;d00LO&amp;0ZhO0000***&amp;%8Mi           
+                            -    l                  ";"":                                             {LuCqdqwqhoqO00X/+^l                                vd*J}Um"      '`'      }zpQOkhqqOZkhoOLpko&amp;%@aq000mdhooo#MaoWu            
+                          ":                         ,""^.                                        lz0mO0L0wJJO%mBk0ZdwCLmw\                               -Z*Z;idl               ]rCWBadbkhok&amp;Wh*p00m*hqqhaahhhkO0ZZ*Mn             
+                         '                           `,i"``^                                  "\OOO0QcJ00QCQqmk#&amp;qwCUXJOZZZmk]                             Qd&amp;Q!|z                j&amp;oaoqZppppmwdahh8ohhkkkkkhkO0OZmhb/              
+                        '                            '"'&gt;```^:i^                          ;\(pQOOOOOQQ00OOOZmqwwmmmmZOOLOO0mOQm:                           {kzU&lt;&gt;w`              l?hdbdkWa0Z%WW&amp;$*qdqwhaakkahbqOmdhL'               
+                                                     ,:. &lt;^`````I_                          |OOOOOOOOOO0Q000OOOOOOO00OOQLOOOQOQn                          ,.dc~J!J+               IObdwCJQmwIo#dw*h*bZQQQOwOOZZZd*&lt;                 
+                                                     ::'  ,^```````:;`                     &gt;QZZOOO0OQ0Qu&lt;Iu0O0OOOOOOOOOOOOOO0OZm.                           m\ r{}I                 ddh*C]    `jpwk#Moakbkd#oOv)                    
+                  '.  ;                              `;'   I```````````,i                  XqZOCZOOOO0Xl "vQOOOOOOOOOOOOOOOOQ0ZC                            L1  J                   `*Z .          thMopdqn,                        
+                I  ..                                 &gt;`    '`````````````"i^              ZqZOOZOOOQ0L):\J0OOOOZOOOOOOJOOOOOOOb?                           v+  -                    X*z                                            
+             _^ .,"                                   ?       .``````````````"I{i          UhZOZOOOOOO0UnJQOOOOOOOOOOOOOOOJ]-L0m1                           fi i,                    .Qd"   ;                                       
+          ~} .,.                                      _        ^``````````````i"  ll       fhbZZOOOOOOO00OOOOOOOOOOOOOOOOx !: um!                           r_  ^                   :  w1    l                                      
+       f/l                               `            I         ,```````````^`        '!'  ;pbdmO0O0OOOOOOOOOOOZOOOOOOOOL^    lO              ,!,           vi                      l   1                                           
+    zc                                   ^                       "`````````";              .vbdddOOOOOOOOZOOOOOOOOOOOOOOU      Mi        ;fJvZ'             X!            '          ," }^  '                                       
+"fn;                                                              :"````^^&lt;_                 nbpbbdwZZOZZZOZZZZZZZZZOmboX      x;-   ]r    {Ln             ^r;            '            &gt;: &gt;    '                                    
+                                                     '              ,```"?              I    ,dbqdddbbCZmZmmZmmZZmZwh***v      |_  .   (   xq.         '   ]c              .           ,       `                                    
+                                          .                         :`,?z?!.            )^     &lt;0ddqpbbdbhhbbbdbkaaooooom      ":_'     ``:U&gt;           ." Un                         ^        .                                    
+                                                     .           ^,^`{_'^'    .^I_[]ll!&gt;-,  ,    tpwpdbbbkkkhhhhhaaaahhab;      } +      I&gt;~              \z?  .                     "        l.                                    
+                           ^                                  ;,^"l[^ !`     ;!.   ^?,:," l  '    ;aOpddddbbbbkkkkdkbbbd%r      ^~ ~      :               u0                   ' ..`            )"                                  
+                          ',                               I,^^&gt;v\'  I.      +'    &gt;.     `+        Qdqpppddpdddddppddbaa\       {++/       "[           Ubl:                          ;+i:       ,I                                
+                        ^'`                         `   .;^^"{\Y'   '       ;i   .:.       I        _{dq0qqpqqppppwwwdh{-}        ;Ij       -/         ;XX\   :               li         ,lI;,      [&gt;   ]i    -                    
+                       , .                          ,  ^^^;[]1\"    !      {]l             i        `; :tJmpkmCq*qO0Cz;   &gt;       &lt;(       ](        ;f;iz     ~I'                                    i(       !&lt;                   
+                     ;.  '                          ;'I``~+:f'^-   ;,     [^ &lt;-             ]       I"       &lt;^ -{?]]]]}{?|       "      ")1   .`;~l   "f        !,'   "!                              I]   '  )&lt;}+                 
+                        ^                `          /:`,1:+f-  '`.`!'    "I   .i!`           \      `'         ~  1]]]]]]]]\       ~    `+[            -        &lt;(\'] }                                ?       &lt;^+,i{ '!_l          
+".             '.     '                  i  .       1^,! -}^~` .^::.     ^.      .,l`        +      ..          ^    +)]]]]r        I  ,lc :         :_ ,&gt;lI^   `"(+.X                                {       ^1]:^!/?  ';~!&gt;!      
+    ;t(I     ,        `                  i  _`      r,\ ^1I  '?:        ';           !"      [,     :i                  1\jw         : 'i|'^        : ;'      '+^,`&lt;/;                                t'     &lt;kI&lt;\[     `&gt;l~&gt;!:",_UJ
+        ;}i;i        .'                 !   ;!      n!  ;1  '+;``      .:              :"    1;     :?.           ."     ;           ]'[+\        '.`        !" "Ii!j                                   ]  ;I`"z_`l        .l       
+'&gt;         IIl'      '`                l;   ":      Q:  ii  !    l                        '  1;     i)\            `{              ')^),(&gt;      '  \.       `['  , (_                                    "`'''! +_^^;    `;",       
+   ?Y}        ',~}+~l:;              ."'^    "      [:   ?;      :                        .l]i      ,  ;:.          `u           {/!"]&gt;\^         ),        ;~' `  i:^                                      ''   [f!^,I  ;l+        
+     Ix``           .;+"        '". &gt;' :   ' _       l           ,                         '|"     &lt;  ;1\[["     &gt;11?          _["``[?]!          f        :I`;    I,:                                            I.~^"   \;        
+v'    `(,                             &lt;}+}]l      "` l'         . '`                       +!            '      i1l.          j:``^)+)^     '     1        l  ^,  ^!`;                                               &gt;;;. O   .    I
+ !/}  '^|i   `^"                                       i      `'",  :                     '(       .            `           _i```"_?_'            (       :'   .^  &gt;^                                                 ,:+}^ :    &lt; f
+  ``1_" "[&gt;      ?                                     ?     '+     .                     `-      "                       ??.`'^I\~&lt;              )       '        &lt;^                                    '          " l:         &lt;&gt;/
+  ^ ^'~. &lt;~[`   `!:`                                  ;]                                  '\                            )&gt;1&gt;"  [\~_               +^     .         I_ `                                  ~.        `:            ;1:
+   I ` .  l`~i  `                                   ", \'           '                      1:                          ?_.{]  &gt;?+z:                |    l           r  "                                  +                    &gt;vj|,
+    'I^    ` ~,`.   `l!il,^,:I;:^                   "  _:           '                      ~+                         ;; :   ._'&gt;\                  i  ,,           ,u  `                                 -&lt;"!             .?\~"",{l
+      ['      |`                               ^[_.     {           ,                      li                       &gt;[}'  I(-~&gt;1"                   ,' l^            ?-  '                                _`           .i{~?["""",~&gt;
+       &lt;^      +                                'l       1           +                    .,"                    :I'\. .1(' uX&gt;                      ; :"            .(,  `                             ]^ i:        -rI !' {i",:\1 
+        li     I                                ?        .!           '.                  '&gt;                      ^  '&lt;&gt;  _l  }                       : :             &lt;\                                {       :  &gt;+     " I]l     
+        ` '    '.                               }`        `,                              .{^                    ^ i:]+{ ?'   '!                       ;^,            l"/                                l  '^!)+.       I+         
+         " ^   .'                               _,         ,                               ?, !             : .'  .-&gt;' ii      i                       &lt;^?      .'    ` ^~                              &lt;)rx{+]                     
+         ~  I                                   ";                       '                  t !'      .,"^;  i!!^ ^^ ,-.        -                      &lt;\,   ^,     .'   ~,                                   [|_{`                l
+         I. 'l  .                                ''                      .                  c  ]' ."...^"   &lt;. \ ^",+  "!`      ,^                     &lt;\ .`        ;.'.  ~.                                 i[                ._]t&gt;
+          ,  l` '                                 `          :            .                ,/   l    '    '^  ;{I-/,     .:;. .' &gt;                     &lt;"          ;^   ". -                                  ^.      .     ^?-~"```
+          ;  ^+  ;                                           ^+           '^               -\    ^ .'       '"l~r?          .;  &lt;,.                   1.          [        '~                                :      I; .]&lt;;.''`'''''
+         `"   \..!                                  '         x              ^            ``l   ^`:      '`,.lI-1'               ._'                 ['                   ` ?:    `                        &lt; "  l)\u/[^.,; ,i"l&gt;?(|j
+         +    ?_;`                                  ''        (!               ,         `     ^;       &lt;:, ~i&gt;]_                  `{;              ?          l           l"j     I                         ,l:I""x)rn|-&lt;{; '      
+         ]    +/~                                    l.       &lt;U                :       ~^             !\."&gt;.'|Q                     ^r;           |.         [             !f]    .I                               i`''[&lt;_         </pre>
+        <button class="cell" type="button" aria-pressed="false" aria-label="1행 1열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="1행 2열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="1행 3열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="1행 4열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="1행 5열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="1행 6열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="1행 7열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="1행 8열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="1행 9열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="1행 10열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="1행 11열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="1행 12열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="1행 13열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="1행 14열"></button>
+        <button class="cell on numbered" type="button" data-n="2" aria-label="2번 메모 열기" aria-disabled="false"><span class="num">2</span></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="1행 16열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="1행 17열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="1행 18열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="1행 19열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="1행 20열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="2행 1열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="2행 2열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="2행 3열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="2행 4열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="2행 5열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="2행 6열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="2행 7열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="2행 8열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="2행 9열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="2행 10열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="2행 11열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="2행 12열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="2행 13열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="2행 14열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="2행 15열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="2행 16열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="2행 17열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="2행 18열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="2행 19열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="2행 20열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="3행 1열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="3행 2열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="3행 3열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="3행 4열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="3행 5열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="3행 6열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="3행 7열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="3행 8열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="3행 9열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="3행 10열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="3행 11열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="3행 12열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="3행 13열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="3행 14열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="3행 15열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="3행 16열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="3행 17열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="3행 18열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="3행 19열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="3행 20열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="4행 1열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="4행 2열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="4행 3열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="4행 4열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="4행 5열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="4행 6열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="4행 7열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="4행 8열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="4행 9열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="4행 10열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="4행 11열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="4행 12열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="4행 13열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="4행 14열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="4행 15열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="4행 16열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="4행 17열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="4행 18열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="4행 19열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="4행 20열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="5행 1열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="5행 2열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="5행 3열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="5행 4열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="5행 5열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="5행 6열"></button>
+        <button class="cell on numbered" type="button" data-n="1" aria-label="1번 메모 열기" aria-disabled="false"><span class="num">1</span></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="5행 8열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="5행 9열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="5행 10열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="5행 11열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="5행 12열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="5행 13열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="5행 14열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="5행 15열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="5행 16열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="5행 17열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="5행 18열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="5행 19열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="5행 20열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="6행 1열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="6행 2열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="6행 3열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="6행 4열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="6행 5열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="6행 6열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="6행 7열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="6행 8열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="6행 9열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="6행 10열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="6행 11열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="6행 12열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="6행 13열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="6행 14열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="6행 15열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="6행 16열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="6행 17열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="6행 18열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="6행 19열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="6행 20열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="7행 1열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="7행 2열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="7행 3열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="7행 4열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="7행 5열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="7행 6열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="7행 7열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="7행 8열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="7행 9열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="7행 10열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="7행 11열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="7행 12열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="7행 13열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="7행 14열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="7행 15열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="7행 16열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="7행 17열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="7행 18열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="7행 19열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="7행 20열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="8행 1열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="8행 2열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="8행 3열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="8행 4열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="8행 5열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="8행 6열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="8행 7열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="8행 8열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="8행 9열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="8행 10열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="8행 11열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="8행 12열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="8행 13열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="8행 14열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="8행 15열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="8행 16열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="8행 17열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="8행 18열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="8행 19열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="8행 20열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="9행 1열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="9행 2열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="9행 3열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="9행 4열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="9행 5열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="9행 6열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="9행 7열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="9행 8열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="9행 9열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="9행 10열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="9행 11열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="9행 12열"></button>
+        <button class="cell on numbered" type="button" data-n="3" aria-label="3번 메모 열기" aria-disabled="false"><span class="num">3</span></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="9행 14열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="9행 15열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="9행 16열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="9행 17열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="9행 18열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="9행 19열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="9행 20열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="10행 1열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="10행 2열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="10행 3열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="10행 4열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="10행 5열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="10행 6열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="10행 7열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="10행 8열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="10행 9열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="10행 10열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="10행 11열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="10행 12열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="10행 13열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="10행 14열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="10행 15열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="10행 16열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="10행 17열"></button>
+        <button class="cell on" type="button" aria-pressed="true" aria-label="10행 18열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="10행 19열"></button>
+        <button class="cell" type="button" aria-pressed="false" aria-label="10행 20열"></button>
+      </div>
+      <!-- 뒷면 메모장: 번호마다 .note 안에 글을 쓰면 돼요 -->
+      <div class="back" inert>
+        <button class="back-btn" type="button">← back</button>
+        <!-- ===== 1번 메모 (글은 <p> 안에서 그대로 고치면 돼요) ===== -->
+        <div class="note memo" data-n="1">
+<p>L
+종합 AI 채팅 계정 | 사담 · 로그 · AI 이미지
+
+- 엘이라고 불러주세요.
+- 모든 분들 리트윗 꺼둡니다.
+- 탐라 확인 못하며 주기적으로 트윗 정리합니다.
+- 메인과 서브 페어 외에도 가벼운 찍먹 위주로 돌아갑니다.
+
+Warning :
+- R18G, 비윤리적 소재(근친, 이상성욕 등)가 올라올 수 있습니다.
+- 민감한 소재의 경우 쿠션을 사용하나 팔로우 전 재고 바랍니다.
+
+Dream :
+- 4 (@qwerty) | Main | 비이입 | HL
+  - CBC (성향 반사)
+- 나오키 (@seita) | Sub | 비이입 | BL·HL
+  - OPEN
+
+Notes :
+- 1T1D, 최대 2D를 목표로 타임라인 관리합니다.
+- 배려 안 해주셔도 괜찮습니다. 그럼에도 해주시겠다면, 메인 페어만 부탁드립니다. 감사합니다.
+- 탐라 내 동담불가 성향의 겹드림러 분이 계실 경우 제 쪽을 정리해 주시길 바랍니다.</p>
+        </div>
+        <!-- ===== 2번 메모 (글은 <p> 안에서 그대로 고치면 돼요) ===== -->
+        <div class="note memo" data-n="2">
+<p>NG~
+
+ok : 트위터 기능 사용하여 피해 가나 심할 경우 정리
+- 탐라 밖 지인·페어 과한 언급
+- 특정 성향 배척(온리·오픈, 등)
+- 공개된 곳에 과도한 AI 이미지 전시, 이로 인한 논란
+
+no : 지속적으로 느껴질 경우 이별 및 블락으로 대처
+- 미성년자, 남성
+- 지나친 마이너스 플로우</p>
+        </div>
+        <!-- ===== 3번 메모 (글은 <p> 안에서 그대로 고치면 돼요) ===== -->
+        <div class="note memo" data-n="3">
+<p>LIST:
+- 편의를 위해 공개 게시합니다.
+- 후발주자에 대한 배려는 어려우며, 상황에 따라 정리합니다.
+
+@cherrymango - 리암, 샤드, 아모레, 에덴, 카토, 페더, 퓨어, 해일, 휴고
+@hearts - 이반, 한야
+@Hokill - 백한결
+@seita - 루이, 싱클레어
+@qwerty - 오즈, 8
+@calltaku - 재하
+@osho - 원경연
+@백청남고 - 성준언
+@패악 - 금제성
+@바스티온 - 스파이크</p>
+        </div>
+      </div>
+      </div>
+    </div>
+    <button class="switch" type="button" aria-label="체스판 전부 검정 또는 전부 흰색"><span class="s-on">on</span> / <span class="s-off">off</span></button>
+
+  </div>
+
+
+<script>
+{
+  const grid = document.querySelector('.grid'), front = grid.querySelector('.front'),
+        back = grid.querySelector('.back'), backBtn = back.querySelector('.back-btn');
+  const setOn = (b, on) => {
+    b.classList.toggle('on', on);
+    if (b.dataset.n) b.setAttribute('aria-disabled', !on);
+    else b.setAttribute('aria-pressed', on);
+  };
+  for (const b of document.querySelectorAll('.cell')) b.addEventListener('click', () => {
+    if (grid.classList.contains('flipped')) return;
+    if (b.dataset.n) {                       // 번호 타일: 검은색일 때만 메모장으로 넘어가요
+      if (!b.classList.contains('on')) return;
+      setOn(b, false);
+      setTimeout(() => {
+        back.dataset.n = b.dataset.n;
+        grid.classList.add('flipped');
+        front.inert = true; back.inert = false;
+        // 다 뒤집히면 3D 효과를 풀어서 글자가 선명하게 보이게 해요
+        setTimeout(() => { if (grid.classList.contains('flipped')) grid.classList.add('flat'); backBtn.focus({preventScroll:true}); }, 1050);
+      }, 420);
+      return;
+    }
+    setOn(b, !b.classList.contains('on'));
+  });
+  backBtn.addEventListener('click', () => {  // 이전으로: 체스판으로 돌아와요 (번호 타일은 흰색 그대로)
+    grid.classList.remove('flat');
+    requestAnimationFrame(() => requestAnimationFrame(() => grid.classList.remove('flipped')));
+    front.inert = false; back.inert = true;
+  });
+  // 처음 들어올 때: 번호 타일은 검은색 고정, 나머지는 매번 무작위
+  grid.classList.add('init');
+  for (const b of document.querySelectorAll('.cell')) setOn(b, b.dataset.n ? true : Math.random() < .4);
+  requestAnimationFrame(() => requestAnimationFrame(() => grid.classList.remove('init')));
+  // on/off: 전부 검은색 ↔ 전부 흰색
+  const sw = document.querySelector('.switch');
+  let allOn = null;
+  sw.addEventListener('click', () => {
+    if (grid.classList.contains('flipped')) return;
+    allOn = allOn !== true;
+    for (const b of document.querySelectorAll('.cell')) setOn(b, allOn);
+    sw.dataset.state = allOn ? 'on' : 'off';
+    sw.setAttribute('aria-pressed', allOn);
+  });
+}
+</script>
+<script>
+{
+  const cv = document.querySelector('.art'), ctx = cv.getContext('2d');
+  const CH = '0123456789ABCDEFXYZΨΣΔ#%&@*+=-/\\:;.<>|[]{}~^_!?';
+  const STREAK = '-_=~—/\\|';
+  // 구역: [x1,y1,x2,y2] 단위 = 화면 폭·높이 %, 밀도, 진하기
+  const rects = [
+    [5,16,42,42,.45,.30],            // 문단 자리
+    [0,74,100,84,.9,.5,1],            // 아래 줄무늬
+    [3,3,26,18,.55,.65],              // 왼쪽 위 코드
+    [78,4,96,17,.55,.65],             // 오른쪽 위 코드
+    [62,86,96,96,.55,.65],            // 오른쪽 아래 코드
+  ];
+  const wedge = [[30,21],[100,6],[100,18],[30,35]];  // 번진 사선 덩어리
+  function inPoly(x,y,p){let c=false;for(let i=0,j=p.length-1;i<p.length;j=i++){const[a,b]=p[i],[d,e]=p[j];if((b>y)!=(e>y)&&x<(d-a)*(y-b)/(e-b)+a)c=!c}return c}
+  let cols, rows, cell, W, H, cells = [], slots = [];
+  const WORDS = ['INFERNO','GIUDECCA','COCITO','LIMBO','MALEBOLGE','DITE','ACHERONTE','STIGE','FLEGETONTE','CAINA','ANTENORA','TOLOMEA','LUCIFERO'];   // 빽빽하게 깔리는 단어 (바꿔도 돼요)
+  function setup(){
+    const r = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
+    W = r.width; H = r.height; cv.width = W*dpr; cv.height = H*dpr; ctx.setTransform(dpr,0,0,dpr,0,0);
+    cell = Math.max(6, Math.min(10, W/130)); cols = Math.ceil(W/cell); rows = Math.ceil(H/cell);
+    cells = [];
+    for (let j=0;j<rows;j++) for (let i=0;i<cols;i++){
+      const x = (i+.5)/cols*100, y = (j+.5)*cell/H*100;
+      let d = .03, a = .35, st = 0;
+      if (inPoly(x,y,wedge)) { d = .85; a = .55; }
+      for (const q of rects) if (x>=q[0]&&x<=q[2]&&y>=q[1]&&y<=q[3]) { d=q[4]; a=q[5]; st=q[6]||0; }
+      cells.push({i,j,d,a,st,c:'',on:false});
+    }
+    slots = [];
+    const wc = Math.max(5, Math.round(W/110)), wh = cell*2.3, wr = Math.ceil(H/wh)+1;
+    for (let r=0;r<wr;r++) for (let k=0;k<wc;k++)
+      slots.push({k, r, x:(k+.08)*W/wc, y:r*wh + (r%2 ? 0 : 0), jy:(Math.random()-.5)*wh*.9, w:WORDS[Math.random()*WORDS.length|0], on:true, edge:(r===0||r===wr-1)});
+
+  }
+  const pick = s => s[Math.random()*s.length|0];
+  let t = 0, last = 0;
+  function frame(now){
+    if (now - last > 55) {
+      last = now; t += .08;
+      ctx.clearRect(0,0,W,H);
+      ctx.font = `${cell*1.15}px "Courier New",monospace`; ctx.textBaseline = 'top';
+      for (const c of cells){
+        const wave = .55 + .45*Math.sin(c.i*.21 + c.j*.13 - t*2.3) * Math.sin(c.j*.07 + t);
+        if (Math.random() < .35) { c.on = Math.random() < c.d*wave; c.c = pick(c.st && Math.random()<.6 ? STREAK : CH); }
+        if (!c.on) continue;
+        ctx.fillStyle = `rgba(17,17,17,${c.a*(.6+.4*Math.random())})`;
+        ctx.fillText(c.c, c.i*cell, c.j*cell);
+      }
+      // 단어 층: 가득 찼다가 듬성듬성해지기를 반복하며 물결처럼 휘어요
+      const dens = .55 + .45*Math.sin(t*.9);
+      ctx.font = `${cell*1.25}px Helvetica,Arial,sans-serif`;
+      for (const s of slots){
+        if (Math.random() < .25) {
+          const local = dens * (.7 + .3*Math.sin(s.k*.9 + s.r*.5 - t*1.7));
+          s.on = s.edge || Math.random() < local;
+          if (Math.random() < .3) s.jy = (Math.random()-.5)*cell*2;
+        }
+        if (!s.on) continue;
+        const dx = Math.sin(s.y/H*7 + t*.6)*W*.025, dy = Math.cos(s.x/W*6 + t*.5)*cell*1.2;
+        ctx.fillStyle = `rgba(17,17,17,${s.edge ? .5 : .32 + .2*Math.random()})`;
+        ctx.fillText(s.w, s.x + dx, s.y + (s.edge ? 0 : s.jy) + dy);
+      }
+    }
+    if (cv.isConnected && !matchMedia('(prefers-reduced-motion: reduce)').matches) requestAnimationFrame(frame);
+  }
+  setup(); requestAnimationFrame(frame);
+  new ResizeObserver(() => { setup(); last = 0; }).observe(cv);
+}
+</script>
 </body>
 </html>

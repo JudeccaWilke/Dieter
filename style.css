@@ -9,42 +9,22 @@
   --vh:100vh;
   --H:min(calc(var(--vh) - 110px),121.4vw);   /* 지옥도 높이: 화면에 맞춰 바뀌어요 */
   --ease:cubic-bezier(.7,0,.2,1);
-  --tile:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='610' height='296'%3E%3Cg font-family='Courier New,monospace' font-size='12' fill='%23000' fill-opacity='.07'%3E%3Ctext x='-13' y='14'%3ENel mezzo del cammin di nostra vita mi ritrovai per una selva oscura, ché la diritta via e%3C/text%3E%3Ctext x='-1' y='32'%3Eir qual era è cosa dura esta selva selvaggia e aspra e forte che nel pensier rinova la pau%3C/text%3E%3Ctext x='-3' y='51'%3E più morte%3B ma per trattar del ben ch&apos%3Bi&apos%3B vi trovai, dirò de l&apos%3Baltre cose ch&apos%3Bi&apos%3B v&apos%3Bho scorte%3C/text%3E%3Ctext x='-15' y='69'%3Ee, per me si va ne l&apos%3Betterno dolore, per me si va tra la perduta gente. Giustizia mosse il%3C/text%3E%3Ctext x='0' y='87'%3Edivina podestate, la somma sapïenza e &apos%3Bl primo amore. Dinanzi a me non fuor cose create se%3C/text%3E%3Ctext x='-8' y='106'%3Eterne, e io etterno duro. Lasciate ogne speranza, voi ch&apos%3Bintrate. Amor, ch&apos%3Bal cor gentil r%3C/text%3E%3Ctext x='-4' y='124'%3E de la bella persona che mi fu tolta%3B e &apos%3Bl modo ancor m&apos%3Boffende. Amor, ch&apos%3Ba nullo amato am%3C/text%3E%3Ctext x='-5' y='142'%3Ei piacer sì forte, che, come vedi, ancor non m&apos%3Babbandona. Amor condusse noi ad una morte. %3C/text%3E%3Ctext x='-10' y='160'%3Ea vostra semenza: fatti non foste a viver come bruti, ma per seguir virtute e canoscenza. %3C/text%3E%3Ctext x='-11' y='179'%3Eo &apos%3Bmperador del doloroso regno da mezzo &apos%3Bl petto uscia fuor de la ghiaccia. Salimmo sù, el%3C/text%3E%3Ctext x='-12' y='197'%3E&apos%3B vidi de le cose belle che porta &apos%3Bl ciel, per un pertugio tondo. E quindi uscimmo a rived%3C/text%3E%3Ctext x='-10' y='215'%3E smarrita. Ahi quanto a dir qual era è cosa dura esta selva selvaggia e aspra e forte che %3C/text%3E%3Ctext x='-7' y='234'%3Eier rinova la paura%21 Tant&apos%3B è amara che poco è più morte%3B ma per trattar del ben ch&apos%3Bi&apos%3B vi t%3C/text%3E%3Ctext x='-11' y='252'%3E l&apos%3Baltre cose ch&apos%3Bi&apos%3B v&apos%3Bho scorte. Per me si va ne la città dolente, per me si va ne l&apos%3Better%3C/text%3E%3Ctext x='-3' y='270'%3E perduta gente. Giustizia mosse il mio alto fattore%3B fecemi la divina podestate, la somma %3C/text%3E%3Ctext x='-2' y='288'%3Eanzi a me non fuor cose create se non etterne, e io etterno duro. Lasciate ogne speranza, %3C/text%3E%3C/g%3E%3C/svg%3E");
 }
 @supports (height:100dvh){:root{--vh:100dvh}}
 
 *{box-sizing:border-box;margin:0}
+:root{color-scheme:light only}
 html,body{height:100%;background:#fff;color:#111}
 body{overflow:hidden;font-family:'Special Elite','Courier New',monospace}
 a{color:inherit;text-decoration:none}
 
-/* ---------- 배경 글씨 벽 ---------- */
-.wall{position:fixed;inset:0;z-index:0;pointer-events:none;
-  background:var(--tile) 0 0/610px 296px repeat;
-  -webkit-mask-image:radial-gradient(ellipse 30% 46% at 50% 47%,transparent,rgba(0,0,0,.35) 55%,#000);
-          mask-image:radial-gradient(ellipse 30% 46% at 50% 47%,transparent,rgba(0,0,0,.35) 55%,#000);
-  animation:wall 4.7s steps(1,end) infinite}
-.wall::after{content:"";position:absolute;inset:0;background:var(--tile) 40px 9px/610px 296px repeat;
-  clip-path:inset(100% 0 0 0);animation:tear 3.9s steps(1,end) infinite}
-@keyframes wall{0%,70%,73%,88%,100%{translate:0 0;opacity:1}71%{translate:0 3px}72%{translate:-2px 0;opacity:.5}89%{translate:1px -2px}}
-@keyframes tear{0%,60%,100%{clip-path:inset(100% 0 0 0);translate:0 0}
-  61%{clip-path:inset(22% 0 74% 0);translate:18px 0}62%{clip-path:inset(47% 0 49% 0);translate:-26px 0}
-  63%{clip-path:inset(70% 0 27% 0);translate:9px 0}64%{clip-path:inset(100% 0 0 0)}
-  82%{clip-path:inset(8% 0 90% 0);translate:-14px 0}83%{clip-path:inset(56% 0 41% 0);translate:30px 0}84%{clip-path:inset(100% 0 0 0)}}
-
-/* ---------- 흩어진 원문 글씨 (지직거림) ---------- */
-.verses{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none;user-select:none}
-.verses p{position:absolute;line-height:1.25;color:#000;opacity:var(--o);
-  animation:glitch var(--t) steps(1,end) var(--d) infinite}
-.verses p[style*="width:auto"]{white-space:nowrap}
-@keyframes glitch{
-  0%,84%,89%,92%,95%,100%{translate:0 0;opacity:var(--o);clip-path:inset(0 0 0 0);text-shadow:none}
-  85%{translate:-7px 2px;clip-path:inset(18% 0 52% 0);text-shadow:4px 0 rgba(0,0,0,.35)}
-  86%{translate:5px -1px;clip-path:inset(60% 0 8% 0)}
-  87%{opacity:0}
-  88%{opacity:calc(var(--o) * 1.8);translate:-2px 0;text-shadow:-3px 0 rgba(0,0,0,.3)}
-  93%{translate:14px 0;clip-path:inset(40% 0 30% 0)}
-  94%{translate:-3px 1px;opacity:calc(var(--o) * .4)}}
+/* ---------- 먼지 ---------- */
+.dust{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+/* 먼지가 부유하듯 천천히 떠다녀요 (묶음마다 방향·속도가 달라요) */
+.dust .f{animation:float var(--t) ease-in-out infinite alternate}
+.f0{--x:14px;--y:-22px;--t:9s} .f1{--x:-18px;--y:-14px;--t:12s} .f2{--x:10px;--y:18px;--t:10.5s}
+.f3{--x:-12px;--y:24px;--t:14s} .f4{--x:22px;--y:-8px;--t:11s} .f5{--x:-8px;--y:-26px;--t:13s}
+@keyframes float{0%{transform:translate(0,0)}50%{transform:translate(calc(var(--x) * .6),var(--y))}100%{transform:translate(var(--x),calc(var(--y) * .3))}}
 
 /* ---------- 지옥도 ---------- */
 .stage{position:relative;z-index:1;height:100%;display:grid;place-items:center;padding:20px 0 76px}

@@ -1,4 +1,5 @@
 // 0 = 첫 화면, 1~4 = Ⅰ~Ⅳ
+(() => {
 const MAX = 4;
 let step = 0;
 const prev = document.getElementById('prev');
@@ -14,3 +15,4 @@ function go(n) {
 prev.addEventListener('click', () => go(step - 1));
 next.addEventListener('click', () => go(step + 1));
 go(0);
+})();
